@@ -1,0 +1,154 @@
+# Orbit: the control plane. Same shape as the Django + Next.js apps it deploys:
+#
+#   browser ──► proxy ──┬─ /ws/*            ──► backend (ASGI: Django + Channels, live logs)
+#                       ├─ /api/v1/hooks/*  ──► backend (Git webhooks, CI deploy hook: the only public API)
+#                       └─ /*               ──► frontend (Next.js, the BFF)
+#                                                  └──► backend ──► postgres / redis
+#                                    celery (default) + celery-deploys (SSH pipelines) + celery-beat
+#
+# Fixed rather than derived from the folder name: the proxy's discovery constraint matches on this exact value.
+name: orbit
+
+x-django-env: &django-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL:?CELERY_BROKER_URL is required}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:?CELERY_RESULT_BACKEND is required}
+  CHANNELS_REDIS_URL: ${CHANNELS_REDIS_URL:?CHANNELS_REDIS_URL is required}
+  CACHE_URL: ${CACHE_URL:?CACHE_URL is required}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orbit}
+      # No fallback: a default password in a compose file is a default password in production.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-orbit}
+    volumes:
+      - ./volumes/postgres_data:/var/lib/postgresql/data
+    # Not published: nothing outside this network has any business reaching the database.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orbit}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Broker, channel layer (live logs), throttling and the per-environment deploy locks.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment: *django-env
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/v1/health/', timeout=5).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.orbit-ws.rule=PathPrefix(`/ws`)"
+      - "traefik.http.routers.orbit-ws.entrypoints=web"
+      - "traefik.http.routers.orbit-ws.priority=100"
+      - "traefik.http.services.orbit-backend.loadbalancer.server.port=8000"
+      # Git providers and CI call these. Everything else under /api/v1 is reached by the Next server only.
+      - "traefik.http.routers.orbit-hooks.rule=PathPrefix(`/api/v1/hooks/`)"
+      - "traefik.http.routers.orbit-hooks.entrypoints=web"
+      - "traefik.http.routers.orbit-hooks.priority=100"
+      - "traefik.http.routers.orbit-hooks.service=orbit-backend"
+      - "traefik.http.routers.orbit-admin.rule=PathPrefix(`/admin`) || PathPrefix(`/static/`)"
+      - "traefik.http.routers.orbit-admin.entrypoints=web"
+      - "traefik.http.routers.orbit-admin.priority=100"
+      - "traefik.http.routers.orbit-admin.service=orbit-backend"
+    # Migrations run here, once, before the server binds.
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+      gunicorn config.asgi:application -k uvicorn.workers.UvicornWorker
+      --workers ${WEB_CONCURRENCY:-2} --bind 0.0.0.0:8000 --timeout 120 --graceful-timeout 120"
+
+  # Short jobs: metrics, autoscaling, notifications, scaling. Never stuck behind a 20-minute build.
+  celery:
+    build: ./backend
+    env_file: .env
+    environment: *django-env
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    command: celery -A config worker -l info -Q default -n default@%h --concurrency=${CELERY_CONCURRENCY:-4}
+
+  # Long SSH pipelines: provisioning, deployments, backups, restores. One deployment per environment at a time
+  # (a Redis lock), so this concurrency is "how many environments deploy at once".
+  celery-deploys:
+    build: ./backend
+    env_file: .env
+    environment: *django-env
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    command: celery -A config worker -l info -Q deploys -n deploys@%h --concurrency=${DEPLOY_CONCURRENCY:-4}
+
+  # Every minute: metrics, due backups, autoscaling rules. Hourly: pruning.
+  celery-beat:
+    build: ./backend
+    env_file: .env
+    environment: *django-env
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    command: celery -A config beat -l info --schedule /tmp/celerybeat-schedule
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.orbit-frontend.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.orbit-frontend.entrypoints=web"
+      - "traefik.http.routers.orbit-frontend.priority=1"
+      - "traefik.http.services.orbit-frontend.loadbalancer.server.port=3000"
+
+  proxy:
+    image: traefik:v3.6
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      # Only this stack's containers: another compose project with the same router names would make Traefik drop both.
+      - "--providers.docker.constraints=Label(`com.docker.compose.project`,`orbit`)"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "${PROXY_PORT:-8090}:80"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+
+networks:
+  default:
+    name: orbit_default

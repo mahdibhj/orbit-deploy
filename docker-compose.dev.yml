@@ -1,0 +1,43 @@
+# Development overlay: source mounted, both servers reloading on save.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# uvicorn --reload rather than runserver: a dev server that silently cannot do WebSockets is how /ws bugs ship.
+services:
+  backend:
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+    volumes:
+      - ./backend:/app
+    ports:
+      - "${BACKEND_PORT:-8001}:8000"
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+      uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
+
+  celery:
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+    volumes:
+      - ./backend:/app
+
+  celery-deploys:
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+    volumes:
+      - ./backend:/app
+
+  celery-beat:
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.development
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next

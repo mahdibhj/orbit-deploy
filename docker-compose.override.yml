@@ -1,0 +1,20 @@
+# Local use of the Docker stack (loaded automatically by `docker compose`; never on a deployment).
+# The backend and workers run the code on disk: an edit + `docker compose restart backend` is enough.
+services:
+  backend:
+    volumes:
+      - ./backend:/app
+    ports:
+      - "${BACKEND_PORT:-8001}:8000"
+  celery:
+    volumes:
+      - ./backend:/app
+  celery-deploys:
+    volumes:
+      - ./backend:/app
+  celery-beat:
+    volumes:
+      - ./backend:/app
+  frontend:
+    ports:
+      - "${FRONTEND_PORT:-3001}:3000"

@@ -1,0 +1,33 @@
+Django==5.2.18
+djangorestframework==3.16.1
+drf-spectacular==0.28.0
+django-cors-headers==4.9.0
+django-environ==0.11.2
+celery==5.4.0
+redis==5.2.1
+# Pinned: kombu 5.7 (pulled in unpinned by celery) refuses redis-py < 6.1 and the worker crashes at start.
+kombu==5.6.2
+psycopg2-binary==2.9.10
+gunicorn==23.0.0
+# [standard]: pulls in `websockets` (live deployment logs over /ws/) and `watchfiles` (--reload in the dev overlay).
+uvicorn[standard]==0.51.0
+channels==4.3.2
+channels-redis==4.3.0
+# `channels.testing` imports daphne; kept here so the image the tests run in is the image that ships.
+daphne==4.1.2
+# Fernet (config/encryption.py): every provider token, SSH key, env var and storage key is ciphertext at rest.
+cryptography==46.0.7
+httpx==0.28.1
+# Serves the Django admin's static files from the app server.
+whitenoise==6.9.0
+
+# Accounts: Argon2 password hashing, TOTP second factor, server-side QR code for enrolment.
+argon2-cffi==25.1.0
+pyotp==2.10.0
+segno==1.6.6
+
+# The control plane's own work: SSH to the servers, the AWS API, compose files, backup schedules.
+paramiko==3.5.1
+boto3==1.40.0
+PyYAML==6.0.2
+croniter==6.0.0

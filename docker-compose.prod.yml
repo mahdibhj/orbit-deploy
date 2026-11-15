@@ -1,0 +1,133 @@
+# PRODUCTION overlay. Use it explicitly, never together with docker-compose.override.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build      (or: sh deploy/deploy.sh)
+#
+# Adds: HTTPS (Let's Encrypt) with HTTP redirected, the production Django profile, no host port except 80/443, an IP
+# allow-list on the whole UI (Orbit holds the keys to your servers), a Docker socket proxy instead of the raw socket,
+# Redis persistence and bounded logs. Needs Docker Compose >= 2.24.4 (`!reset` / `!override`).
+#
+# Required in .env on the server: ORBIT_DOMAIN, ACME_EMAIL, ORBIT_ALLOWED_IPS, plus every secret of .env.production.example.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-prod-env: &prod-env
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  ENVIRONMENT: production
+  NUM_PROXIES: "1"
+  EXPOSE_API_DOCS: "false"
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL:?CELERY_BROKER_URL is required}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:?CELERY_RESULT_BACKEND is required}
+  CHANNELS_REDIS_URL: ${CHANNELS_REDIS_URL:?CHANNELS_REDIS_URL is required}
+  CACHE_URL: ${CACHE_URL:?CACHE_URL is required}
+
+services:
+  postgres:
+    logging: *logging
+
+  redis:
+    # AOF persistence: the queue and the deploy locks survive a restart.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --dir /data --maxmemory-policy noeviction"]
+    volumes:
+      - ./volumes/redis:/data
+    logging: *logging
+
+  backend:
+    ports: !reset []
+    logging: *logging
+    environment: *prod-env
+    labels: !override
+      - "traefik.enable=true"
+      - "traefik.http.services.orbit-backend.loadbalancer.server.port=8000"
+      - "traefik.http.routers.orbit-ws.rule=Host(`${ORBIT_DOMAIN:?ORBIT_DOMAIN is required}`) && PathPrefix(`/ws`)"
+      - "traefik.http.routers.orbit-ws.entrypoints=websecure"
+      - "traefik.http.routers.orbit-ws.tls.certresolver=le"
+      - "traefik.http.routers.orbit-ws.priority=100"
+      - "traefik.http.routers.orbit-ws.middlewares=orbit-ips"
+      # GitHub, GitLab and your CI must reach the hooks from anywhere: no allow-list there (they are signed/tokened).
+      - "traefik.http.routers.orbit-hooks.rule=Host(`${ORBIT_DOMAIN}`) && PathPrefix(`/api/v1/hooks/`)"
+      - "traefik.http.routers.orbit-hooks.entrypoints=websecure"
+      - "traefik.http.routers.orbit-hooks.tls.certresolver=le"
+      - "traefik.http.routers.orbit-hooks.priority=100"
+      - "traefik.http.routers.orbit-hooks.service=orbit-backend"
+      - "traefik.http.routers.orbit-admin.rule=Host(`${ORBIT_DOMAIN}`) && (PathPrefix(`/admin`) || PathPrefix(`/static/`))"
+      - "traefik.http.routers.orbit-admin.entrypoints=websecure"
+      - "traefik.http.routers.orbit-admin.tls.certresolver=le"
+      - "traefik.http.routers.orbit-admin.priority=100"
+      - "traefik.http.routers.orbit-admin.service=orbit-backend"
+      - "traefik.http.routers.orbit-admin.middlewares=orbit-ips"
+      - "traefik.http.middlewares.orbit-ips.ipallowlist.sourcerange=${ORBIT_ALLOWED_IPS:-0.0.0.0/0,::/0}"
+
+  celery:
+    logging: *logging
+    environment: *prod-env
+
+  celery-deploys:
+    logging: *logging
+    environment: *prod-env
+
+  celery-beat:
+    logging: *logging
+    environment: *prod-env
+
+  frontend:
+    ports: !reset []
+    logging: *logging
+    environment:
+      COOKIE_SECURE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login >/dev/null 2>&1 || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    labels: !override
+      - "traefik.enable=true"
+      - "traefik.http.routers.orbit-frontend.rule=Host(`${ORBIT_DOMAIN}`)"
+      - "traefik.http.routers.orbit-frontend.entrypoints=websecure"
+      - "traefik.http.routers.orbit-frontend.tls.certresolver=le"
+      - "traefik.http.routers.orbit-frontend.priority=1"
+      - "traefik.http.routers.orbit-frontend.middlewares=orbit-ips"
+      - "traefik.http.services.orbit-frontend.loadbalancer.server.port=3000"
+
+  # The Docker socket is root on the host: Traefik gets a read-only, containers-only view of it.
+  dockersocket:
+    image: tecnativa/docker-socket-proxy:0.2.0
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+    restart: unless-stopped
+    logging: *logging
+
+  proxy:
+    logging: *logging
+    command: !override
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=tcp://dockersocket:2375"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.constraints=Label(`com.docker.compose.project`,`orbit`)"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.websecure.http.tls=true"
+      - "--certificatesresolvers.le.acme.email=${ACME_EMAIL:?ACME_EMAIL is required}"
+      - "--certificatesresolvers.le.acme.storage=/letsencrypt/acme.json"
+      - "--certificatesresolvers.le.acme.httpchallenge.entrypoint=web"
+      # No access log on purpose: the CI deploy hook carries its token in the URL path.
+      - "--log.level=INFO"
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes: !override
+      - ./volumes/letsencrypt:/letsencrypt
+    depends_on: !override
+      - backend
+      - frontend
+      - dockersocket
