@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+/*
+ * Orbit design system: calm, precise, readable at 2 a.m. during an incident.
+ * Tokens only (components never write a raw colour). Light and dark share every token; dark is the default look.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light;
+  --background: 240 20% 99%;
+  --foreground: 240 10% 8%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 8%;
+  --elevated: 0 0% 100%;
+  --muted: 240 10% 96%;
+  --muted-foreground: 240 5% 42%;
+  --subtle: 240 10% 97.5%;
+  --border: 240 8% 90%;
+  --input: 240 8% 86%;
+  --primary: 248 82% 60%;
+  --primary-hover: 248 82% 55%;
+  --primary-foreground: 0 0% 100%;
+  --primary-soft: 248 82% 60% / 0.1;
+  --ring: 248 82% 60%;
+  --success: 152 64% 38%;
+  --success-soft: 152 64% 38% / 0.1;
+  --warning: 34 92% 44%;
+  --warning-soft: 34 92% 44% / 0.12;
+  --danger: 0 76% 52%;
+  --danger-soft: 0 76% 52% / 0.1;
+  --info: 205 85% 46%;
+  --info-soft: 205 85% 46% / 0.1;
+  --shadow: 240 30% 20%;
+  --radius: 0.7rem;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: 240 12% 4.5%;
+  --foreground: 240 10% 96%;
+  --card: 240 10% 7%;
+  --card-foreground: 240 10% 96%;
+  --elevated: 240 9% 9.5%;
+  --muted: 240 7% 12%;
+  --muted-foreground: 240 6% 62%;
+  --subtle: 240 9% 8.5%;
+  --border: 240 6% 15%;
+  --input: 240 6% 20%;
+  --primary: 248 90% 68%;
+  --primary-hover: 248 90% 73%;
+  --primary-foreground: 240 30% 6%;
+  --primary-soft: 248 90% 68% / 0.14;
+  --ring: 248 90% 68%;
+  --success: 152 60% 50%;
+  --success-soft: 152 60% 50% / 0.14;
+  --warning: 38 95% 58%;
+  --warning-soft: 38 95% 58% / 0.14;
+  --danger: 0 84% 64%;
+  --danger-soft: 0 84% 64% / 0.14;
+  --info: 205 90% 62%;
+  --info-soft: 205 90% 62% / 0.14;
+  --shadow: 0 0% 0%;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-elevated: hsl(var(--elevated));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-subtle: hsl(var(--subtle));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-primary: hsl(var(--primary));
+  --color-primary-hover: hsl(var(--primary-hover));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-primary-soft: hsl(var(--primary-soft));
+  --color-ring: hsl(var(--ring));
+  --color-success: hsl(var(--success));
+  --color-success-soft: hsl(var(--success-soft));
+  --color-warning: hsl(var(--warning));
+  --color-warning-soft: hsl(var(--warning-soft));
+  --color-danger: hsl(var(--danger));
+  --color-danger-soft: hsl(var(--danger-soft));
+  --color-info: hsl(var(--info));
+  --color-info-soft: hsl(var(--info-soft));
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 0.25rem);
+  --radius-2xl: calc(var(--radius) + 0.6rem);
+}
+
+html {
+  background: hsl(var(--background));
+}
+
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+  min-height: 100dvh;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: hsl(var(--primary) / 0.25);
+}
+
+.shadow-soft {
+  box-shadow: 0 1px 2px hsl(var(--shadow) / 0.06), 0 4px 16px -4px hsl(var(--shadow) / 0.08);
+}
+
+.shadow-pop {
+  box-shadow: 0 12px 48px -12px hsl(var(--shadow) / 0.35), 0 0 0 1px hsl(var(--border));
+}
+
+/* The faint grid behind the sign-in screens and empty states. */
+.bg-grid {
+  background-image:
+    linear-gradient(hsl(var(--border) / 0.6) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--border) / 0.6) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+
+.text-gradient {
+  background: linear-gradient(100deg, hsl(var(--primary)), hsl(280 80% 65%), hsl(205 90% 60%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.terminal {
+  background: hsl(240 14% 5%);
+  color: hsl(240 10% 88%);
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
+  100% { box-shadow: 0 0 0 6px transparent; opacity: 1; }
+}
+.pulse-dot {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-rise {
+  animation: rise 0.28s ease-out both;
+}
+
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: hsl(var(--muted));
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, hsl(var(--foreground) / 0.05), transparent);
+  animation: shimmer 1.4s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Scrollbars that do not shout. */
+* { scrollbar-width: thin; scrollbar-color: hsl(var(--input)) transparent; }
