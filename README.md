@@ -4,6 +4,8 @@
 A self-hosted, open-source control plane for Docker Compose projects, with first-class support for the Django +
 Next.js + Postgres + Redis + Celery stack behind Traefik.
 
+![A deployment in Orbit: every pipeline step, its duration and the live log](docs/screenshots/deployment.png)
+
 ```
 browser ──► proxy ──┬─ /ws/*            ──► backend  (ASGI: Django + Channels: live deployment logs)
                     ├─ /api/v1/hooks/*  ──► backend  (Git webhooks, CI deploy hook: the only public API)
@@ -29,6 +31,8 @@ browser ──► proxy ──┬─ /ws/*            ──► backend  (ASGI: 
 | **Infrastructure** | Cloud accounts, backup storage, the installation's SSH key, a map of what runs where, and the monthly cost. |
 | **Team** | Owner / admin / developer / viewer. Own accounts (Argon2), authenticator-app 2FA, invitation links shown once, sessions list, full activity journal, Slack/Discord/webhook notifications. |
 | **Demo cloud** | Simulated servers, deployments, metrics and backups, end to end. Learn Orbit for free before connecting a real cloud. |
+
+![A project in Orbit: where it runs, its domain, its services and the pre-deploy checks](docs/screenshots/project.png)
 
 ## Run it locally
 
